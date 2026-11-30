@@ -23,19 +23,17 @@ function [win, DHTmat, filterBank, DCTmat] = genmfccCustom(Q, fs, opts)
     % =====================================================================
     if nargin < 3, opts = struct(); end
 
-    N=round(0.03*fs);
-    win = zeros(1, N);
-    for n = 0:N-1
-        win(n+1) = 0.54 - 0.46 * cos(2*pi*n / N);
-    end
-    win = quantize(win,Q(1));
-    winLength = round(0.03*fs);
-
     if isfield(opts,'FFTLength') && ~isempty(opts.FFTLength)
         fftLen = opts.FFTLength;
     else
-        fftLen = winLength;
+        fftLen = round(0.03*fs);
     end
+
+    win = zeros(1, fftLen);
+    for n = 0:fftLen-1
+        win(n+1) = 0.54 - 0.46 * cos(2*pi*n / fftLen);
+    end
+    win = quantize(win,Q(1));
 
     if isfield(opts,'NumCoeffs') && ~isempty(opts.NumCoeffs)
         numCoeffs = opts.NumCoeffs;
