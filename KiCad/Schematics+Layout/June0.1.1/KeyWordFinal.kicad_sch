@@ -12576,7 +12576,7 @@
 				)
 			)
 		)
-		(property "LCSC Part #" "C307419"
+		(property "LCSC Part #" "C71000"
 			(at 97.79 24.13 0)
 			(hide yes)
 			(show_name no)
@@ -17934,7 +17934,7 @@
 				)
 			)
 		)
-		(property "LCSC Part #" "C37635399"
+		(property "LCSC Part #" "C37635332"
 			(at 55.88 101.6 90)
 			(hide yes)
 			(show_name no)
