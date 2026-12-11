@@ -27,6 +27,7 @@ are in `.gitignore`. Everything else here (scripts, BirdNET results, manifest, r
 | `manifest_1s.csv` | one row per 1 s clip: path, label, split, recording, recording_bird, source_clip, slice, birdnet_conf, margin_db | yes |
 | `inaturalist_recordings.csv` | the 578 extra iNaturalist recordings used for training: observation and sound id, link, licence, observer, date, place | yes |
 | `manifest_inat_1s.csv` | the 2,592 extra 1 s training slices cut from them (same columns as `manifest_1s.csv` + `source`) | yes |
+| `manifest_unknown.csv` | the 4,347 unknown-sound files used in the no-bird class: set, kind, file, split, 1 s slices used, use | yes |
 
 ## How the data was built
 
@@ -90,6 +91,35 @@ They are **never used for validation or test**, so the comparison with earlier m
   -20 dBFS.
 - Used: 578 recordings (Oriole 154 wav/mp3 + 194 m4a, Hawk 230), 2,592 slices (Oriole 1,622, Hawk 970).
   Licences: cc-by-nc 468, cc-by 62, cc0 31, cc-by-nc-sa 12, cc-by-sa 5. The audio is not in git.
+
+## Unknown sounds in the no-bird class (added for the final model)
+The lab demo plays birds through a speaker, with people talking, so "no bird" now also means "anything that is not one
+of our 7 birds". These sets add speech, music, noise and room sounds to the no-bird class. The bird clips and the
+train / val / test split above did not change, so the test birds are the same as before.
+
+| Set | Kind | What it is | Licence |
+|---|---|---|---|
+| MUSAN (openslr.org/17) | speech, music, noise | read speech, music tracks, household and other noise | per file: speech public domain (LibriVox, US government), music per-file licences in the archive, noise public domain or CC BY 3.0 |
+| MUSAN speech, mixed | babble | 3 to 6 speech files of the same split mixed together, -6 to +6 dB each | as MUSAN speech |
+| ESC-50 (github.com/karolpiczak/ESC-50) | esc | 5 s sound events; indoor and human classes in the indoor group, 27 outdoor classes in the outdoor group | CC BY-NC 3.0 |
+| DEMAND (Zenodo 1227121) | demand | multi-channel recordings of real rooms and places (kitchen, office, cafeteria, ...) | CC BY 4.0 |
+| RIRS_NOISES (openslr.org/28) | room responses only | real and simulated room impulse responses, used to make the room copies below (not as sounds of their own) | Apache 2.0 |
+
+- **Split by file, never by slice:** MUSAN and babble by a file hash (70 / 15 / 15 %), ESC-50 by its Freesound source
+  file, DEMAND by place (train: kitchen, washing, office, cafeteria, restaurant, station; val: living room, meeting;
+  test: hallway). No file is in two splits (`manifest_unknown.csv` lists every file once).
+- **Caps per file** (consecutive 1 s slices from a random start): speech 10, babble 10, music 7, noise 5, DEMAND 20,
+  ESC-50 5. RIRS_NOISES point-source noises are the same files as MUSAN noise, so they are not used twice. Four MUSAN
+  noise files whose titles name birds were removed.
+- **How much:** 4,347 files, 26,615 slices. The final model trains on the train and val files (22,820 slices); the test
+  files (3,795 slices) are only used to count false birds (indoor 0.6 %, outdoor 2.4 % of 3 s windows).
+- **Weight:** the indoor slices together weigh as much as the original no-bird class, and each outdoor slice gets the
+  same weight as an indoor slice, so the unknown sounds do not swamp the birds.
+- **Room copies of the birds** (augmentation, no new audio): every training bird slice gets one copy played "through a
+  room": convolved with a room impulse response from RIRS_NOISES (train split), a speaker filter (high-pass 200 Hz and
+  soft clipping), and on half of them speech, babble or noise underneath at 0 to 20 dB. Each bird class keeps its
+  total weight. In the validation runs this took birds played in a simulated room from 0.82 to 0.87.
+- The audio is not in git (size). The sets are free to download from the links above.
 
 ## Known problems
 
