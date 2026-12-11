@@ -1,0 +1,44 @@
+{
+ "american_robin": {
+  "decision": "seconds",
+  "cutoff": 0.55,
+  "confirm": 3,
+  "memory": 10
+ },
+ "baltimore_oriole": {
+  "decision": "seconds",
+  "cutoff": 0.8,
+  "confirm": 3,
+  "memory": 20
+ },
+ "blue_jay": {
+  "decision": "seconds",
+  "cutoff": 0.5,
+  "confirm": 4,
+  "memory": 10
+ },
+ "carolina_wren": {
+  "decision": "seconds",
+  "cutoff": 0.75,
+  "confirm": 2,
+  "memory": 20
+ },
+ "eastern_phoebe": {
+  "decision": "seconds",
+  "cutoff": 0.85,
+  "confirm": 2,
+  "memory": 5
+ },
+ "gray_catbird": {
+  "decision": "seconds",
+  "cutoff": 0.4,
+  "confirm": 4,
+  "memory": 10
+ },
+ "red_tailed_hawk": {
+  "decision": "seconds",
+  "cutoff": 0.95,
+  "confirm": 2,
+  "memory": 20
+ }
+}
