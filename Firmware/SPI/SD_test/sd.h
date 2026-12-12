@@ -22,10 +22,10 @@
 
 #include <stdint.h>
 
-#define SD_PIN_SCK    14
-#define SD_PIN_MOSI   16
-#define SD_PIN_MISO   18
-#define SD_PIN_CS     20
+#define SD_PIN_SCK    16
+#define SD_PIN_MOSI   18
+#define SD_PIN_MISO   12
+#define SD_PIN_CS     14
 
 
 /* Set up the SPI pins and the SPIM0 peripheral at a given speed.

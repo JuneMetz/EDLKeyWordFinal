@@ -46,7 +46,7 @@ void sd_spi_config(uint32_t freq)
     NRF_P0->PIN_CNF[SD_PIN_MISO] =
           (GPIO_PIN_CNF_DIR_Input        << GPIO_PIN_CNF_DIR_Pos)
         | (GPIO_PIN_CNF_INPUT_Connect    << GPIO_PIN_CNF_INPUT_Pos)
-        | (GPIO_PIN_CNF_PULL_Pullup      << GPIO_PIN_CNF_PULL_Pos);
+        | (GPIO_PIN_CNF_PULL_Disabled    << GPIO_PIN_CNF_PULL_Pos);
     NRF_P0->PIN_CNF[SD_PIN_CS] =
           (GPIO_PIN_CNF_DIR_Output       << GPIO_PIN_CNF_DIR_Pos)
         | (GPIO_PIN_CNF_INPUT_Disconnect << GPIO_PIN_CNF_INPUT_Pos);
@@ -181,7 +181,11 @@ static uint8_t sd_command(uint8_t cmd, uint32_t arg)
     }
 
     card_deselect();
-    if (!card_select()) {
+    if (cmd == CMD0) {
+        /* Before CMD0 the card doesn't drive MISO yet, so don't wait on it */
+        cs_low();
+        spi_byte(0xFF);
+    } else if (!card_select()) {
         return 0xFF;
     }
 
