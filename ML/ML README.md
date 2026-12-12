@@ -14,7 +14,7 @@ of the log step; each clip's own mean is removed; a small time-only CNN (BirdTCN
 | `Dataset/` | how the labelled 1 s clips were built (xeno-canto + BirdNET), `make_clips_1s.py`, manifests, BirdNET results, the list of extra iNaturalist recordings |
 | `Model/` | `model.py` (BirdTCN, and the teacher used only in training), `weights/` (the final model) |
 | `Training/` | `train.py`: the training recipe and the scoring |
-| `Inference/` | plan for running the model on the nRF52805, `int8_check.py` (8-bit simulation), `per_bird_rule_gates.json` (logging gates) |
+| `Inference/` | `export_c.py` (writes the C weights for the chip, checks int8 accuracy), `per_bird_rule_gates.json` (logging gates) |
 | `Figures/` | diagrams and result plots, including every model tried (`13_all_models.png`) |
 
 **Result: 0.926 +/- 0.002** macro accuracy on the 3 s decision (official clean test, 3 seeds; simulated 8-bit 0.928),

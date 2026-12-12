@@ -1,5 +1,5 @@
 """
-Train the bird classifier (BirdTCN, ML/Model/model.py) on precomputed features. Final model: test 0.901.
+Train the bird classifier (BirdTCN, ML/Model/model.py) on precomputed features. Final model: test 0.926.
 
 Input: a features .npz made OUTSIDE this repo (June's MFCC recipe with PCEN in place of the log step), one row per
 1 s clip of ML/Dataset/manifest_1s.csv (same row order), with arrays:
