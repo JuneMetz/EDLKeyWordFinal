@@ -8,7 +8,7 @@ Default path: <KWS Capstone>/local_ml/features_pcen_fastT15_1s.npz (next to this
 Extra TRAINING data (iNaturalist recordings, listed in ML/Dataset/manifest_inat.csv and manifest_m4a.csv) comes as
 features files with mfcc + label only; they are never used for validation or test.
 
-Three steps make the final model (commands in ML/Training/Training README.md):
+Three steps make the final model (commands in ML/Training/README.md):
   1. --model teacher           train the large teacher (laptop only) on train + iNaturalist, best epoch by validation
   2. --teacher <dir>           check the student recipe on validation: BirdTCN distilled from the teacher, 60 epochs,
                                best epoch by clean validation

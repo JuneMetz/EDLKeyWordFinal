@@ -7,8 +7,8 @@
 **Read this first (reproducibility):** `train.py` is the training recipe, and the final model uses the same recipe
 (BirdTCN, batch 32, distillation KD 0.9, T 2). But `train.py` alone does **not** remake the final model. The final
 model was trained on feature files made by the corrected C MFCC, plus unknown-sound and room-copy data, with a local
-copy of this recipe that adds those sets. Those feature files, the unknown and room data and the C code are not in this
-commit (size; the C code belongs with the firmware). Ask Jaimin for them.
+copy of this recipe that adds those sets. Those feature files and the unknown and room data are not in git (size). Ask Jaimin
+for them. The C MFCC is `Firmware/Features/mfcc_jaimin.c`.
 
 ## Input
 - `ML/Dataset/manifest_1s.csv` (labels, splits, source clips) and the BirdNET results folders (for the trusted
@@ -30,8 +30,7 @@ commit (size; the C code belongs with the firmware). Ask Jaimin for them.
 - PyTorch, with CUDA if available (the whole dataset is put on the GPU, so training is fast).
 
 ## Features: C MFCC, corrected, with PCEN and a causal gain
-The features are made by the C MFCC with fixes, the same code the chip will run (`mfcc_fixed.c`, kept with the
-firmware, not in this commit). Fixed: compile errors; the window (480-sample periodic Hamming, zero padded to 512); the
+The features are made by the C MFCC with fixes, the same code the chip will run (`Firmware/Features/mfcc_jaimin.c`). Fixed: compile errors; the window (480-sample periodic Hamming, zero padded to 512); the
 DHT butterfly, twiddle index and scale; the Hartley power, H[k]^2 + H[N-k]^2 kept in 32 bits; the mel bins (5 to 219,
 156 to 6,844 Hz); the DCT DC weight. The **log step is replaced by PCEN** (per-channel energy normalization). For each
 mel band, PCEN divides the energy by a slowly moving average of that band's own recent energy, then compresses it:
@@ -102,7 +101,6 @@ Flags: `--features`, `--extra` (train-only features files; `path:label_name` kee
 | Test, 3 s, clean (official) | **0.926 +/- 0.002** | 0.901 +/- 0.006 | 0.854 +/- 0.010 | 0.805 +/- 0.015 |
 | Test, 3 s, all clips | 0.911 | 0.883 | 0.840 | 0.789 |
 | Test, 1 s, all clips | 0.754 | 0.743 | 0.699 | 0.655 |
-| Simulated 8-bit, 3 s clean | 0.928 | 0.901 to 0.903 | 0.859 (earlier run of the same recipe, 0.860 float) | |
 | Room (birds through a speaker, simulated) | 0.928 | | | |
 | Unknown indoor sounds called a bird | 0.6 % of 3 s windows (about 7 per hour) | | | |
 | Unknown outdoor sounds called a bird | 2.4 % (about 29 per hour) | | | |
@@ -119,14 +117,14 @@ What each step added (paired on the same test clips where possible): BirdTCN wit
 PCEN 0.873; iNaturalist Oriole and Hawk 0.880; training on train + val 0.895; m4a Oriole recordings + batch 32 +
 distillation 0.901; corrected C MFCC + unknown sounds + room copies 0.921; causal gain 0.926. Most other ideas (noise
 mixing, frame sizes, wider models, other training settings, other decision rules, no-bird fixes) stayed within noise:
-see `ML/Figures/10_validation_experiments.png` and `ML/Figures/13_all_models.png`.
+see `ML/Figures/13_all_models.png`.
 
 Be honest about these numbers:
 - The test set was read many times during the project and the clean rule came from a study of test errors, so 0.926
   is somewhat optimistic for new recordings. The final model itself was read on test once, but earlier models and the
   logging rules read the same test set. One seed's score moves about +/- 0.04 if the test recordings are resampled, so
   differences under about 0.01 are noise.
-- The 8-bit number is a Python simulation, not the chip code.
+- The int8 C code matches the float model on validation (`ML/Inference/README.md`) but has not run on the board yet.
 - All bird audio is focal xeno-canto / iNaturalist recordings, not our board's microphone in the field. Room and
   speaker effects are simulated.
 - The weakest classes are no bird (about two thirds of its errors name the recording's own bird, which points to calls

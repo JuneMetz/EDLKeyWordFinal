@@ -125,7 +125,7 @@ train / val / test split above did not change, so the test birds are the same as
 
 - **No-bird labels are noisy.** A label audit found many no-bird clips that contain our birds BirdNET missed (faint
   or unusual calls), most of all in recordings where BirdNET never found the recording's own bird, and next to a
-  detected call. Training keeps them; scoring uses only the trusted ones (see `ML/Training/Training README.md`).
+  detected call. Training keeps them; scoring uses only the trusted ones (see `ML/Training/README.md`).
 - **BirdNET 2.4 quirks:** some 44.1 kHz mp3 files fail inside BirdNET ("Input signal length=0"), so convert them to
   wav first. The GUI Segments tab can silently skip bird folders when run on the top folder; run it per bird folder.
 - **Imbalance:** Oriole and Hawk have the fewest clips; training uses class weights instead of throwing data away.

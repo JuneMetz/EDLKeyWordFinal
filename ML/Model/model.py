@@ -2,7 +2,7 @@
 Bird classifier models. Input: one feature grid per 1 s clip, shape (batch, 1, N_FRAMES, N_COEFFS).
 Output: N_CLASSES raw scores (logits), one per class (7 birds + "no bird").
 
-BirdTCN: the model that runs on the chip (final model: test 0.926, see ML/Training/Training README.md).
+BirdTCN: the model that runs on the chip (final model: test 0.926, see ML/Training/README.md).
   A time-only depthwise separable CNN. The 13 coefficients are the input CHANNELS and every filter slides along
   time only. MFCC coefficients are not neighbours in frequency (they come out of a DCT), so a filter that slides
   across them would spend RAM on a pattern with no physical meaning. Time-only maps are also small:

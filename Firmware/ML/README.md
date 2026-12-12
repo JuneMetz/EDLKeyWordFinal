@@ -11,4 +11,4 @@
 | `test_model.c`, `golden.h` | PC test: small checks for each layer, then one real clip compared with Python |
 | `seqfuns.c` | placeholder |
 
-Details and results: `ML/Inference/Inference README.md`.
+Details and results: `ML/Inference/README.md`.

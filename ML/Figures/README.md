@@ -8,7 +8,7 @@ Diagrams and result plots for the bird classifier. Unless a row says otherwise, 
 BirdTCN on features from the corrected C MFCC (PCEN alpha 0.75, causal gain), trained on train + val + extra
 iNaturalist recordings + unknown sounds (in no bird) + room copies of the birds, batch 32, distilled from a larger
 teacher model, 43 epochs. Test = the official clean test, 3 s decision (1,431 clips), 3 seeds.
-**Final model: test 0.926 +/- 0.002 macro accuracy** (simulated 8-bit: 0.928). Weights in `ML/Model/weights/`,
+**Final model: test 0.926 +/- 0.002 macro accuracy.** Weights in `ML/Model/weights/`,
 recipe in `ML/Training/train.py` (see the Training README for what is needed to remake it).
 
 | File | Shows |
@@ -22,11 +22,9 @@ recipe in `ML/Training/train.py` (see the Training README for what is needed to 
 | `7_pr_per_class.png` | final model, precision-recall per class (that class vs the rest). AP: Robin 0.98, Oriole 0.91, Blue Jay 0.98, Wren 0.98, Phoebe 1.00, Catbird 0.98, Hawk 0.96, no bird 0.86; mean 0.96. Dotted lines = chance (the class's share of clips). Curves from seed 1, AP = mean +/- std over 3 seeds |
 | `8_pr_bird_vs_nobird.png` | final model, any of our 7 birds vs no bird: AP 0.994. The test is 88 % bird clips (dotted chance line), so this view is easy; no bird on its own has AP 0.86 (Figure 7) |
 | `9_old_vs_new_architecture.png` | why BirdTCN: the old 3 x 3 filter slides along time and across the 13 coefficients; BirdTCN treats the 13 coefficients as channels and slides along time only (peak RAM 6.1 KB vs 16.1 KB) |
-| `10_validation_experiments.png` | **11-15 figure, not remade.** Every idea tried with BirdTCN up to the 11-15 model, as the change in clean validation accuracy vs its own control run (test not used). Green = kept. Most ideas land inside the noise band (about +/- 0.01). The later steps (PCEN 0.75, unknown sounds, room copies, C features) are in Figure 13 |
 | `11_per_class_old_vs_new.png` | per class on the clean test: old DS-CNN (0.805) vs BirdTCN with log MFCC (0.854) vs the 11-15 model on Python PCEN features (0.901) vs the final model on C MFCC features (0.926); dashed line = 0.90 target |
 | `12_nobird_errors.png` | final model, what happens to the 175 clean no-bird test clips: 148 to 150 correct; about two thirds of the mistakes (68 %) name the bird the recording was made for, which points to calls BirdNET missed (label noise) rather than model errors |
 | `13_all_models.png` | every model and setting tried (84), grouped by stage, with its macro accuracy on the 3 s decision. Dark bars = test score, light bars = validation only; outlined = kept in the final model; blue = DS-CNN, orange = BirdTCN, green = final stage. Test sets changed with the data (130, 390, then 1,280 recordings), so stages 1 to 3 do not compare exactly with the rest. Stage 9 validation numbers come from different validation setups (base set, then the full set with unknown sounds), so compare them only within their own row's note. The right panel uses a zoomed axis (0.82 to 0.94) |
 
-Made by local scripts, not in git: `make_figs_causal.py` (all figures except 10) and, for Figure 10, the earlier
-`make_figs_final.py`. The precision-recall, window and no-bird figures use per-clip test scores recomputed from the
+Made by a local script, not in git: `make_figs_causal.py`. The precision-recall, window and no-bird figures use per-clip test scores recomputed from the
 final weights; they match the recorded test result exactly (0.928 / 0.924 / 0.927).
