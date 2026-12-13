@@ -24,6 +24,25 @@ void fc(const float v[64], const float w[8][64], const float b[8], float s[8]);
 void bird_model_run(const int8_t x[13][106], float scores[8]);
 
 #include "golden.h"
+#include "gates.h"
+
+// Phoebe gate: cutoff 0.85, needs 2 such seconds within the last 5
+void gates_test(void)
+{
+    float phoebe[8] = {0, 0, 0, 0, 0.90f, 0, 0, 0.10f};
+    float quiet[8] = {0, 0, 0, 0, 0.05f, 0, 0, 0.95f};
+
+    gates_reset();
+    int a = gates_second(phoebe, 0); // 1 of 2: not yet
+    int b = gates_second(quiet, 1);
+    int c = gates_second(phoebe, 2); // 2 of 2 within 5 s: log Phoebe (4)
+    int d = gates_second(phoebe, 3); // same 30 s: same line, n = 2
+    for (uint32_t s = 4; s < 40; s++) // the device feeds every second
+        gates_second(quiet, s);
+    int e = gates_second(phoebe, 40); // only 1 in the last 5 s
+    int f = gates_second(phoebe, 41); // 2 again, 30 s later: new line
+    printf("gates: %d %d %d %d %d %d  lines=%d  first: t0=%u n=%d\n", a, b, c, d, e, f, n_lines, lines[0].t0, lines[0].n);
+}
 
 // Real robin clip through the whole C model, compared with the Python export
 void golden_test(void)
@@ -128,5 +147,6 @@ int main()
     printf("fc: s[0]=%.1f  s[7]=%.1f\n", s[0], s[7]);
 
     golden_test();
+    gates_test(); // expect -1 -1 4 4 -1 4  lines=2  first: t0=2 n=2
     return 0;
 }

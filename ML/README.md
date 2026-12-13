@@ -21,6 +21,11 @@ of the log step; each clip's own mean is removed; a small time-only CNN (BirdTCN
 up from 0.901 (11-15 model, Python features), 0.854 (BirdTCN with log MFCC) and 0.805 (first DS-CNN); target 0.90.
 Per class: Robin 0.95, Oriole 0.88, Blue Jay 0.94, Wren 0.94, Phoebe 0.98, Catbird 0.93, Hawk 0.93, No bird 0.85.
 
+These numbers describe the **model** (one decision per 3 s clip; 1 s alone: 0.754). The **device** logs with per-bird
+gates on the 1 s scores instead (`Inference/README.md`): on test playlists with simulated room, speaker and noise it
+logged **328 of 336 bird blocks (98 %)** with **17 wrong log minutes in about 4.3 h**. All audio is xeno-canto and
+iNaturalist recordings, not our board's microphone yet.
+
 **Not in git (size):** the audio (`Dataset/raw`, `Dataset/Segments`, `Dataset/clips_1s`, the iNaturalist audio and
 the unknown sound sets), the feature files and the teacher weights. The features come from the corrected C MFCC
 (`Firmware/Features/mfcc_jaimin.c`). **So `train.py` alone cannot remake the final model:** it needs the C-made

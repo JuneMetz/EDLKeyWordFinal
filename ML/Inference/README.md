@@ -31,8 +31,8 @@ The final model was trained on validation too, so read the gap (none), not the l
 2. conv1 (13 to 64 channels, kernel 9, stride 2: 98 frames to 49), then 4 blocks of depthwise (kernel 9, dilation
    1, 2, 4, 8) + pointwise (64 x 64). int8 times int8 summed in int32, plus bias, then `(sum * m + 2^(shift-1)) >> shift`,
    ReLU, clamp to 127. Two 64 x 49 buffers take turns (6.3 KB RAM).
-3. Attention pooling and the last layer in float (small), giving 8 scores. Softmax, mean over 3 s, then the logging
-   gates below. Not written yet.
+3. Attention pooling and the last layer in float (small), giving 8 scores. Softmax, then the logging gates below
+   on these 1 s scores (`Firmware/ML/gates.c`; same output as the demo's logger on 44 validation playlists).
 
 **Golden test:** `golden.h` holds one real validation Robin clip and the 8 scores Python gives for it.
 `test_model.c` runs it through `model.c`: the C scores match Python to 0.000001. Run the same test on the chip to
