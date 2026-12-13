@@ -28,7 +28,7 @@ iNaturalist recordings, not our board's microphone yet.
 
 **Not in git (size):** the audio (`Dataset/raw`, `Dataset/Segments`, `Dataset/clips_1s`, the iNaturalist audio and
 the unknown sound sets), the feature files and the teacher weights. The features come from the corrected C MFCC
-(`Firmware/Features/mfcc_jaimin.c`). **So `train.py` alone cannot remake the final model:** it needs the C-made
+(`Firmware/Features/mfcc_june.c`, integer PCEN, features within 0.1 % of feature std of the training ones). **So `train.py` alone cannot remake the final model:** it needs the C-made
 feature files and the unknown and room data. Ask Jaimin for any of them.
 
 Order to read: `Dataset/README.md` -> `Model/README.md` -> `Training/README.md` ->

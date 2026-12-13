@@ -8,7 +8,7 @@
 (BirdTCN, batch 32, distillation KD 0.9, T 2). But `train.py` alone does **not** remake the final model. The final
 model was trained on feature files made by the corrected C MFCC, plus unknown-sound and room-copy data, with a local
 copy of this recipe that adds those sets. Those feature files and the unknown and room data are not in git (size). Ask Jaimin
-for them. The C MFCC is `Firmware/Features/mfcc_jaimin.c`.
+for them. The C MFCC is `Firmware/Features/mfcc_june.c`.
 
 ## Input
 - `ML/Dataset/manifest_1s.csv` (labels, splits, source clips) and the BirdNET results folders (for the trusted
@@ -30,7 +30,7 @@ for them. The C MFCC is `Firmware/Features/mfcc_jaimin.c`.
 - PyTorch, with CUDA if available (the whole dataset is put on the GPU, so training is fast).
 
 ## Features: C MFCC, corrected, with PCEN and a causal gain
-The features are made by the C MFCC with fixes, the same code the chip will run (`Firmware/Features/mfcc_jaimin.c`). Fixed: compile errors; the window (480-sample periodic Hamming, zero padded to 512); the
+The features are made by the C MFCC with fixes, the same recipe the chip runs in `Firmware/Features/mfcc_june.c` (integer PCEN there, features within 0.1 % of feature std). Fixed: compile errors; the window (480-sample periodic Hamming, zero padded to 512); the
 DHT butterfly, twiddle index and scale; the Hartley power, H[k]^2 + H[N-k]^2 kept in 32 bits; the mel bins (5 to 219,
 156 to 6,844 Hz); the DCT DC weight. The **log step is replaced by PCEN** (per-channel energy normalization). For each
 mel band, PCEN divides the energy by a slowly moving average of that band's own recent energy, then compresses it:

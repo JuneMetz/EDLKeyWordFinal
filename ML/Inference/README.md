@@ -25,7 +25,7 @@ The final model was trained on validation too, so read the gap (none), not the l
 0.926 (Training README).
 
 **What the C code does for 1 s of audio** (`bird_model_run()` in `model.c`):
-1. Input: the 98 x 13 MFCC grid from `Firmware/Features/mfcc_jaimin.c`. Subtract each coefficient's own mean over
+1. Input: the 98 x 13 MFCC grid from `Firmware/Features/mfcc_june.c`. Subtract each coefficient's own mean over
    the 98 frames, divide by `feat_std`, divide by `in_scale`, round, clamp to -127..127, store as `x[13][106]`
    (4 zero columns on each side). Not written yet.
 2. conv1 (13 to 64 channels, kernel 9, stride 2: 98 frames to 49), then 4 blocks of depthwise (kernel 9, dilation
