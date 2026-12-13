@@ -1,4 +1,4 @@
-/* mfcc_jaimin.c: June's mfcc.c (EDLKeyWordFinal/Firmware/Features, 11-30) with the bugs fixed.
+/* mfcc_june.c: June's mfcc.c (EDLKeyWordFinal/Firmware/Features, 11-30) with the bugs fixed.
  *
  * Her design is kept: int16 samples, int16 DHT with packed SIMD butterflies (shadd16/smlad),
  * one halving per stage, radix-2 DIT DHT-512, folded DCT.
@@ -16,9 +16,9 @@
  *   FIX 7  pruned stages 7 and 8 removed: bins 3..80 only reach 2,500 Hz at 16 kHz, the mel bank needs
  *          bins MEL_KMIN..MEL_KMAX (to 6,854 Hz) AND the mirror bins 512-k for the Hartley power
  *   FIX 8  power: x[k]^2 is not the power of a Hartley bin. P[k] = (H[k]^2 + H[512-k]^2) / 2
- *          (kept in 32 bits; POWER_SHIFT = 16 reproduces her int16 ">>16" so both can be tested)
+ *          (kept in 32 bits)
  *   FIX 9  mel filterbank: b++ inside the for loop, int16/uint32 type mix; tables were missing
- *   FIX 10 log2 replaced by PCEN (what the model is trained on), alpha 0.75 so only sqrtf is needed
+ *   FIX 10 log2 replaced by PCEN (what the model is trained on), alpha 0.75; integer: E and M in Q24, isqrt64
  *   FIX 11 DCT: DC term was sum >> 14 with no cosine weight; tables were missing (generated now)
  */
 #include <stdint.h>
@@ -29,16 +29,11 @@
 #else
 #include "arm_emul.h"
 #endif
-#include "mfcc_jaimin.h"
+#include "mfcc_june.h"
 #include "mfcc_tables.h"
 
-#ifndef POWER_SHIFT
-#define POWER_SHIFT 0
-#endif
-#ifndef WIN_SHIFT
-#define WIN_SHIFT 15      /* 16 = June's original; 15 keeps one extra bit (bins 2x, power 4x) */
-#endif
-#define E_SCALE ((float)(1u << POWER_SHIFT) / (float)(1u << (2 * (16 - WIN_SHIFT))))
+/* window output is x*w >> 15 (one bit more than >> 16), so power is 4x: E_SCALE undoes it */
+#define E_SCALE 0.25
 
 /* FIX 1 */
 static inline uint32_t __pkhtb(uint32_t a, uint32_t b, uint32_t shift) { return (a & 0xFFFF0000u) | ((b >> shift) & 0x0000FFFFu); }
@@ -49,7 +44,7 @@ static inline uint32_t bf_add(uint32_t e, uint32_t t_half) { return __qadd16(__s
 static inline uint32_t bf_sub(uint32_t e, uint32_t t_half) { return __qsub16(__shadd16(e, 0), t_half); }
 
 /* ?????? 1. Hamming window ????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????? */
-/* FIX 2: full 480-entry table, x[n] * w[n] (Q15 x Q15 >> 16), zero pad 480..511 */
+/* FIX 2: full 480-entry table, x[n] * w[n] (Q15 x Q15 >> 15), zero pad 480..511 */
 static void apply_hamming(int16_t *restrict x)
 {
     uint32_t *xw = (uint32_t *)x;
@@ -59,13 +54,9 @@ static void apply_hamming(int16_t *restrict x)
         uint32_t w = wp[n];
         int32_t f0 = __smulbb(f, w);              /* x[2n]   * w[2n]   */
         int32_t f1 = __smultt(f, w);              /* x[2n+1] * w[2n+1] */
-#if WIN_SHIFT == 16
-        xw[n] = __pkhtb((uint32_t)f1, (uint32_t)f0, 16);  /* [x1w1 | x0w0] >> 16 */
-#else
         /* >> 15 keeps one more bit through the DHT; |x*w| >> 15 <= 32767 because w <= 32767, so no overflow */
         f1 = f1 << 1;
         xw[n] = __pkhtb((uint32_t)f1, (uint32_t)f0, 15);  /* [x1w1 | x0w0] >> 15 */
-#endif
     }
     memset(&x[MFCC_FRAME_LEN], 0, (MFCC_FFT_N - MFCC_FRAME_LEN) * sizeof(int16_t));
 }
@@ -88,8 +79,8 @@ static void dht_stages01(int16_t *restrict x)
 {
     uint32_t *xw = (uint32_t *)x;
     for (uint32_t g = 0; g < MFCC_FFT_N / 4; g++) {
-        uint32_t ab = __shsax(xw[2 * g], xw[2 * g]);         /* [(a-b)/2 | (a+b)/2] */
-        uint32_t cd = __shsax(xw[2 * g + 1], xw[2 * g + 1]); /* [(c-d)/2 | (c+d)/2] */
+        uint32_t ab = __ror(__shasx(xw[2 * g], xw[2 * g]), 16);         /* [(a-b)/2 | (a+b)/2] */
+        uint32_t cd = __ror(__shasx(xw[2 * g + 1], xw[2 * g + 1]), 16); /* [(c-d)/2 | (c+d)/2] */
         xw[2 * g]     = __shadd16(ab, cd);   /* [out1 | out0] */
         xw[2 * g + 1] = __shsub16(ab, cd);   /* [out3 | out2] */
     }
@@ -238,148 +229,103 @@ static void dht_512(int16_t *restrict x)    /* FIX 6: names match */
 }
 
 /* ?????? 3. Hartley power (FIX 8) ???????????????????????????????????????????????????????????????????????????????????????????????????????????????????????? */
-static void hartley_power(const int16_t *restrict H, uint16_t *restrict P)
+static void hartley_power(const int16_t *restrict H, uint32_t *restrict P)
 {
-    const int16_t *src = &H[MEL_KMIN];
-    const uint32_t count = MEL_KMAX - MEL_KMIN + 1;
-    const uint32_t pairs = count >> 1;
-    const uint32_t odd   = count & 1u;
-
-    uint32_t i;
-    for (i = 0; i < pairs; i++) {
-        /* Load two adjacent int16_t as a packed word */
-        uint32_t a = *((const uint32_t *)&src[2 * i]);
-
-        /* Signed 16×16 multiply: bottom halfwords and top halfwords */
-        int32_t rb = __smulbb(a, a);   /* H[k]   * H[k]   */
-        int32_t rt = __smultt(a, a);   /* H[k+1] * H[k+1] */
-
-        /* Pack two uint16_t results into one 32-bit word and store */
-        *((uint32_t *)&P[2 * i]) = __pkhbt(rb, rt, 16);
-    }
-
-    /* Handle the last element if count is odd */
-    if (odd) {
-        uint32_t idx = 2 * pairs;
-        int16_t h = src[idx];
-        P[idx] = (uint16_t)(((uint32_t)(h * h)));
+    /* power of Hartley bin k needs BOTH H[k] and its mirror H[512-k], kept in 32 bits */
+    for (uint32_t k = MEL_KMIN; k <= MEL_KMAX; k++) {
+        int32_t a = H[k], b = H[MFCC_FFT_N - k];
+        P[k - MEL_KMIN] = ((uint32_t)(a * a) + (uint32_t)(b * b)) >> 1;
     }
 }
 
-static uint16_t sqrt_q31(int32_t x)
+/* integer square root of a 64-bit number (bit by bit), floor(sqrt(x)) */
+static uint32_t isqrt64(uint64_t x)
 {
-    union
-    {
-        int32_t fracval;
-        float floatval;
-    } tempconv;
-    if (x <= 0) return 0;
-    int32_t sbits1 = __clz(x) - 1;
-    sbits1 &= ~1u;   /* make it even */
-    x = x << sbits1;   /* normalize to 31-bit */
-    int32_t half = x >> 1;
-    // Fast math black magic (pulled from CMSIS-DSP fast math)
-    /*Convert to float */
-    float temp_float1 = x * 4.6566128731e-010f;
-    /*Store as integer */
-    tempconv.floatval = temp_float1;
-    int32_t bits_val1 = tempconv.fracval;
-    /* Subtract the shifted value from the magic number to give intial guess */
-    bits_val1 = 0x5f3759df - (bits_val1 >> 1);  /* gives initial guess */
-    /* Store as float */
-    tempconv.fracval = bits_val1;
-    temp_float1 = tempconv.floatval;
-    /* Convert to integer format */
-    uint32_t var1 = (uint32_t) (temp_float1 * 1073741824);
-
-    /* 1st iteration */
-    var1 = ((int32_t) ((int64_t) var1 * (0x30000000 -
-                                     ((int32_t)
-                                      ((((int32_t)
-                                         (((int64_t) var1 * var1) >> 31)) *
-                                        (int64_t) half) >> 31))) >> 31)) << 2;
-    /* 2nd iteration */
-    var1 = ((int32_t) ((int64_t) var1 * (0x30000000 -
-                                     ((int32_t)
-                                      ((((int32_t)
-                                         (((int64_t) var1 * var1) >> 31)) *
-                                        (int64_t) half) >> 31))) >> 31)) << 2;
-    /* 3rd iteration */
-    var1 = ((int32_t) ((int64_t) var1 * (0x30000000 -
-                                     ((int32_t)
-                                      ((((int32_t)
-                                         (((int64_t) var1 * var1) >> 31)) *
-                                        (int64_t) half) >> 31))) >> 31)) << 2;
-
-    /* Multiply the inverse square root with the original value */
-    var1 = ((int32_t) (((int64_t) x * var1) >> 31)) << 1;
-
-    /* Shift the output down accordingly */
-    var1 = var1 >> (sbits1 >> 1);
-    return var1;
+    uint64_t r = 0, bit = (uint64_t)1 << 62;
+    while (bit > x) bit >>= 2;
+    while (bit) {
+        if (x >= r + bit) { x -= r + bit; r = (r >> 1) + bit; }
+        else r >>= 1;
+        bit >>= 2;
+    }
+    return (uint32_t)r;
 }
 
-/* ?????? 4. mel filterbank (FIX 9) ????????????????????????????????????????????????????????????????????????????????????????????????????????????????????? */
-static void mel_filterbank(const uint16_t *restrict P, uint32_t *restrict E)
+/* (a * b) >> 32 without a 128-bit product, a < 2^63 */
+static inline uint64_t mul_hi(uint64_t a, uint32_t b)
+{
+    return (a >> 32) * b + (((a & 0xFFFFFFFFu) * b) >> 32);
+}
+
+/* ---- 4. mel filterbank (FIX 9) ---- */
+/* raw mel energy: sum P[k] * w, 32-bit P times Q15 weights, unsigned 64-bit accumulator */
+static void mel_filterbank(const uint32_t *restrict P, uint64_t *restrict E)
 {
     for (uint32_t b = 0; b < MFCC_BANDS; b++) {
-
-        const uint16_t *p = &P[mel_bin0[b] - MEL_KMIN];
-        uint32_t j_start  = mel_off[b];
-        uint32_t j_end    = mel_off[b + 1];
-        uint32_t len      = j_end - j_start;
-        const uint16_t *w = &mel_w[j_start];
-
-        uint32_t acc = 0;
-        uint32_t pairs = len >> 1;
-        uint32_t odd   = len & 1u;
-
-        for (uint32_t i = 0; i < pairs; i++) {
-            uint32_t ap = *((const uint32_t *)&p[2 * i]);
-            uint32_t aw = *((const uint32_t *)&w[2 * i]);
-            acc = __smlad(ap, aw, acc);
-        }
-
-        /* Handle trailing odd element */
-        if (odd) {
-            uint32_t idx = 2 * pairs;
-            acc += (uint32_t)p[idx] * (uint32_t)w[idx];
-        }
-
+        const uint32_t *p = &P[mel_bin0[b] - MEL_KMIN];
+        uint64_t acc = 0;
+        for (uint32_t j = mel_off[b]; j < mel_off[b + 1]; j++)
+            acc += (uint64_t)(*p++) * mel_w[j];
         E[b] = acc;
     }
 }
 
-/* ?????? 5. PCEN, streaming (FIX 10, option B) ????????????????????????????????????????????????????????????????????????????????? */
-/* y = (E / (eps + M)^0.75 + 10)^0.25 - 10^0.25, M[t] = (1 - s) M[t-1] + s E[t].
- * M is carried from frame to frame (and from one second to the next): only 40 floats of state.
- * After boot, M starts at the first frame's E. x^0.75 = sqrt(x) * sqrt(sqrt(x)), y^0.25 = sqrt(sqrt(y)).
- * Output Q10 int16. */
-static void pcen_frame(mfcc_state_t *st, const uint32_t *E, int16_t *out)
+/* raw energy -> E in Q24 (real E * 2^24), with the exact mel gain table and the frame's gain * 4^-s.
+ * melg_q[b] = mel_gain[b] * E_SCALE * 2^56 (fits in 32 bits), filled once. */
+static uint32_t melg_q[MFCC_BANDS];
+static int melg_ready;
+
+static void energy_q24(const uint64_t *acc, float gain, int s, uint64_t *E)
 {
-    const uint16_t d4 = 1821;   /* round(10^0.25*1024) */
+    if (!melg_ready) {
+        for (uint32_t b = 0; b < MFCC_BANDS; b++)
+            melg_q[b] = (uint32_t)((double)mel_gain[b] * E_SCALE * 72057594037927936.0 + 0.5);
+        melg_ready = 1;
+    }
+    int e;
+    float f = frexpf(gain, &e);                        /* gain = f * 2^e, f in [0.5, 1) */
+    uint64_t gm64 = (uint64_t)(f * 4294967296.0f);
+    uint32_t gm = gm64 > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)gm64;
+    int sh = e - 2 * s - 11;                           /* acc is shifted up 11 bits first for precision */
+    for (uint32_t b = 0; b < MFCC_BANDS; b++) {
+        uint64_t v = mul_hi(mul_hi(acc[b] << 11, melg_q[b]), gm);
+        if (sh >= 0) v = (v > (UINT64_MAX >> 1 >> sh)) ? (UINT64_MAX >> 1) : (v << sh);
+        else v = (-sh >= 64) ? 0 : (v >> -sh);
+        E[b] = v;
+    }
+}
+
+/* ---- 5. PCEN, streaming (FIX 10, option B), integer ---- */
+/* y = (E / (eps + M)^0.75 + 10)^0.25 - 10^0.25, M[t] = (1 - s) M[t-1] + s E[t], all integer.
+ * E and M are Q24 (uint64). M^0.75 = sqrt(M) * sqrt(sqrt(M)), y^0.25 = sqrt(sqrt(y)), with isqrt64.
+ * Output Q10 int16. */
+static void pcen_frame(mfcc_state_t *st, const uint64_t *E, int16_t *out)
+{
+    const int32_t d4_q20 = 1864661;   /* round(10^0.25 * 2^20) */
     if (!st->started) {
         for (uint32_t b = 0; b < MFCC_BANDS; b++) st->M[b] = E[b];
         st->started = 1;
     }
     for (uint32_t b = 0; b < MFCC_BANDS; b++) {
-        uint64_t tmpM = 4018021486 * st->M[b] + 276945808 * E[b];
-        uint32_t M = tmpM >> 32;
+        uint64_t M = mul_hi(st->M[b], 4018021486u) + mul_hi(E[b], 276945808u);  /* 0.9355 M + 0.0645 E */
         st->M[b] = M;
-        uint16_t sm = sqrt_q31(M);
-        uint32_t denom = (sm * sqrt_q31(sm)) >> 12;
-        // an approximation of the mel_gain table:
-        if (b > 13) 
-            denom *= 1160 + 37 * b;
-        else
-            denom *= 1663;
-        denom >>= 8;
-        // end of approx
-        if (denom == 0) denom = 1;
-        uint32_t y = E[b] / denom + 40960;
-        uint32_t tmpq = sqrt_q31(y) << 16;
-        uint16_t q = (sqrt_q31(tmpq) - d4);
-        out[b] = q;
+        uint64_t m2 = isqrt64(M);                 /* M^0.5  * 2^12 */
+        uint64_t m4 = isqrt64(m2 << 16);          /* M^0.25 * 2^14 */
+        uint64_t m75 = m2 * m4;                   /* M^0.75 * 2^26 */
+        if (m75 == 0) m75 = 1;
+        /* y in Q16 = E * 2^18 / m75; shift E up as far as it fits, then finish the shift on the quotient */
+        uint64_t e = E[b];
+        const int up = 18;
+        int s1 = up;
+        while (s1 > 0 && (e >> (63 - s1)) != 0) s1--;
+        uint64_t y = (e << s1) / m75;
+        y = (up - s1 >= 40) ? ((uint64_t)1 << 39) : (y << (up - s1));
+        if (y > ((uint64_t)1 << 39)) y = (uint64_t)1 << 39;
+        y += (uint64_t)10 << 16;                  /* + 10 */
+        uint32_t r2 = isqrt64(y << 24);           /* y^0.5  * 2^20 */
+        uint32_t r4 = isqrt64((uint64_t)r2 << 20);/* y^0.25 * 2^20 */
+        int32_t q = ((int32_t)r4 - d4_q20 + 512) >> 10;    /* Q10, rounded */
+        out[b] = (int16_t)(q > 32767 ? 32767 : q);
     }
 }
 
@@ -431,7 +377,7 @@ static void dct_40to13(const int16_t *restrict pc, int16_t *restrict ceps)
 }
 
 /* ?????? top level ????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????? */
-void mfcc_frame_energy(const int16_t *samples480, uint32_t *E40)
+static void mfcc_frame_energy(const int16_t *samples480, uint64_t *E40)
 {
     int16_t frame[MFCC_FFT_N] __attribute__((aligned(4)));
     uint32_t P[MEL_KMAX - MEL_KMIN + 1];
@@ -442,62 +388,22 @@ void mfcc_frame_energy(const int16_t *samples480, uint32_t *E40)
     mel_filterbank(P, E40);
 }
 
-/* CHIP API: normalize one second to -20 dBFS RMS (peak <= 0.99, as in training) and keep PCEN continuous.
- * Each second gets its own gain g, so E jumps by (g / g_prev)^2 at the boundary. M is rescaled by the same
- * factor, so PCEN sees no fake jump. Returns 0 for digital silence (skip that second). */
-int mfcc_normalize_second(mfcc_state_t *st, const int16_t *in16000, int16_t *out16000)
-{
-    int64_t ss = 0;
-    int32_t peak = 0;
-    for (uint32_t i = 0; i < MFCC_FS; i++) {
-        int16_t v = in16000[i];
-        v = abs(v);
-        ss += (int32_t)v * v;
-        if (v > peak) peak = v;
-    }
-    if (ss == 0) return 0;
-    float rms = sqrtf((float)ss) / 4000;          /* in int16 units */
-    float g = 0.1f * 32768.0f / rms;                         /* -20 dBFS RMS */
-    if ((float)peak * g > 0.99f * 32768.0f) g = 0.99f * 32768.0f / (float)peak;
-    float k = g * 32767.0f / 32768.0f;                       /* training: round(y * 32767) */
-    for (uint32_t i = 0; i < MFCC_FS; i++) {
-        float y = (float)in16000[i] * k;
-        out16000[i] = (int16_t)(y > 32767.0f ? 32767 : (y < -32768.0f ? -32768 : lrintf(y)));
-    }
-    if (st->started && st->gain > 0.0f) {
-        float r = g / st->gain;
-        for (uint32_t b = 0; b < MFCC_BANDS; b++) st->M[b] *= r * r;
-    }
-    st->gain = g;
-    return 1;
-}
-
-/* CHIP API: one 480-sample frame (hop 160) -> 13 coefficients, Q10 int16. State = 160 bytes. */
-void mfcc_stream_frame(mfcc_state_t *st, const int16_t *samples480, int16_t *ceps13)
-{
-    uint32_t E[MFCC_BANDS];
-    int16_t pc[MFCC_BANDS] __attribute__((aligned(4)));
-    mfcc_frame_energy(samples480, E);
-    pcen_frame(st, E, pc);
-    dct_40to13(pc, ceps13);
-}
-
 /* ??????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????
  *  FIX 12: CAUSAL GAIN (no 1 s buffer on the chip)
  *
- *  mfcc_normalize_second needs the whole second (32 KB in + 32 KB out) before the first frame; the
+ *  Normalizing a whole second first would need it in RAM (32 KB in + 32 KB out); the
  *  nRF52805 has 24 KB of RAM. Instead, the gain for second t comes from the loudness of second t-1:
  *    - while second t runs, mfcc_observe() adds up sum(x^2) and max|x| of the raw samples (8 + 4 bytes)
  *    - at the end of second t, mfcc_next_gain() turns them into the gain for second t+1:
  *        g    = min(0.1 / rms, 0.99 / peak)       (the same -20 dBFS rule as training, in full-scale units)
- *        gE   = g^2, applied to E in float (exact, can never clip, 40 multiplies per frame),
+ *        gE   = g^2, applied to E as an integer multiply (energy_q24, can never clip),
  *      and rescales PCEN's M by gE_new / gE_old so the gain change is not seen as a sound.
  *    - mfcc_stream_frame_raw() uses block floating point: each raw frame is shifted left by s until its
  *      OWN peak reaches HEADROOM_PEAK (int16 DHT always near full scale, no clipping), and E is multiplied
  *      by gE / 4^s.
  *  Tested (test_causal.py, 300 real pairs): C vs exact float reference 2.8 % of feature std, 0 clipped samples.
  *  A first try that chose the shift from the previous second clipped 0.7 to 2.6 % of samples (26 to 37 % error).
- *  State: 40 floats (M) + a few numbers, about 190 bytes. Frames 98 and 99 of each second (which run into
+ *  State: 40 x uint64 (M) + a few numbers, about 350 bytes. Frames 98 and 99 of each second (which run into
  *  the next second) are not used, so every second gives exactly 98 frames.
  * ?????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????? */
 #ifndef HEADROOM_PEAK
@@ -526,7 +432,7 @@ int mfcc_next_gain(mfcc_state_t *st)
         float ge = g * g;        /* the int16 scaling is done per frame (block floating point), see below */
         if (st->started && st->gE > 0.0f) {
             float r = ge / st->gE;
-            for (uint32_t b = 0; b < MFCC_BANDS; b++) st->M[b] *= r;
+            for (uint32_t b = 0; b < MFCC_BANDS; b++) st->M[b] = (uint64_t)((float)st->M[b] * r);
         }
         st->gE = ge;
         st->have_gain = 1;
@@ -555,15 +461,15 @@ void mfcc_stream_frame_raw(mfcc_state_t *st, const int16_t *raw480, int16_t *cep
         int32_t v = (int32_t)raw480[i] * (1 << s);
         x[i] = (int16_t)(v > 32767 ? 32767 : v);   /* only -32768 << 0 could exceed, and it maps to 32767 */
     }
-    uint32_t E[MFCC_BANDS];
+    uint64_t A[MFCC_BANDS], E[MFCC_BANDS];
     int16_t pc[MFCC_BANDS] __attribute__((aligned(4)));
-    mfcc_frame_energy(x, E);
-    float k = st->gE * ldexpf(1.0f, -2 * s);
-    for (uint32_t b = 0; b < MFCC_BANDS; b++) E[b] *= k;
+    mfcc_frame_energy(x, A);
+    energy_q24(A, st->gE, s, E);               /* E = A * mel gain * gE / 4^s, Q24 */
     pcen_frame(st, E, pc);
     dct_40to13(pc, ceps13);
 }
 
+#ifndef __ARM_ARCH   /* PC only: makes the training features */
 /* TRAINING (PC), causal version. prev may be NULL (no previous second in the data): then the clip's own
  * loudness stands in for the previous second and PCEN is warmed up on the clip itself.
  * With prev: gain from prev (its own gain also from prev, as a stand-in for the second before it),
@@ -592,29 +498,4 @@ int mfcc_clip_causal(const int16_t *prev16000, const int16_t *cur16000, float fe
     }
     return 1;
 }
-
-/* TRAINING / TEST helper (PC): one 1 s clip -> 98 x 13.
- * The chip carries M over from the previous second. A training clip has no "previous second", so M is
- * warmed up by running PCEN once over the same clip (first pass, output thrown away), then the real
- * pass starts from that M. With T = 0.15 s, M forgets its start within about 0.3 s. */
-void mfcc_clip(const int16_t *x16000, float feat[MFCC_FRAMES][MFCC_CEPS])
-{
-    mfcc_state_t st = {0};
-    int16_t c[MFCC_CEPS];
-    for (uint32_t t = 0; t < MFCC_FRAMES; t++)          /* warm-up pass */
-        mfcc_stream_frame(&st, &x16000[t * MFCC_HOP], c);
-    for (uint32_t t = 0; t < MFCC_FRAMES; t++) {        /* real pass */
-        mfcc_stream_frame(&st, &x16000[t * MFCC_HOP], c);
-        for (uint32_t i = 0; i < MFCC_CEPS; i++) feat[t][i] = (float)c[i] / 1024.0f;
-    }
-}
-
-/* test hook: the raw DHT of one 480-sample frame (window + zero pad + DHT), 512 outputs */
-void mfcc_debug_dht(const int16_t *samples480, int16_t *out512)
-{
-    int16_t frame[MFCC_FFT_N] __attribute__((aligned(4)));
-    memcpy(frame, samples480, MFCC_FRAME_LEN * sizeof(int16_t));
-    apply_hamming(frame);
-    dht_512(frame);
-    memcpy(out512, frame, sizeof(frame));
-}
+#endif
