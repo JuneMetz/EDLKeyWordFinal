@@ -357,7 +357,7 @@ static void mel_filterbank(const uint16_t *restrict P, uint32_t *restrict E)
  * Output Q10 int16. */
 static void pcen_frame(mfcc_state_t *st, const uint32_t *E, int16_t *out)
 {
-    const uint16_t d4 = 1821.0;   /* round(10^0.25*1024) */
+    const uint16_t d4 = 1821;   /* round(10^0.25*1024) */
     if (!st->started) {
         for (uint32_t b = 0; b < MFCC_BANDS; b++) st->M[b] = E[b];
         st->started = 1;
@@ -378,7 +378,7 @@ static void pcen_frame(mfcc_state_t *st, const uint32_t *E, int16_t *out)
         if (denom == 0) denom = 1;
         uint32_t y = E[b] / denom + 40960;
         uint32_t tmpq = sqrt_q31(y) << 16;
-        uint16_t q = (sqrtf(tmpq) - d4);
+        uint16_t q = (sqrt_q31(tmpq) - d4);
         out[b] = q;
     }
 }
