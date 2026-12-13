@@ -44,7 +44,7 @@ gcc -std=c99 -Wall model.c test_model.c -o test_model && ./test_model      (in F
 ## Logging gates (`per_bird_rule_gates.json`)
 The device does not log every second. For each bird, the gate counts recent seconds where that bird's score is above
 its cutoff: `cutoff` (score needed), `confirm` (how many such seconds), `memory` (within how many seconds). Example:
-Blue Jay needs 4 seconds at 0.5 or more within 10 s. Then one line per bird per 30 s goes to the SD card.
+Blue Jay needs 4 seconds at 0.5 or more within 10 s. Each second a gate opens, one line (time, bird, probability) goes to the SD card.
 The gates were tuned on demo-like playlists made from validation audio (clean, room, noisy), then checked once on
 playlists made from test audio: **328 of 336 bird blocks caught** (the earlier fixed rule: 298), with **17 wrong
 minutes** over about 4.3 hours of playlists (the earlier rule: 9; Robin made 6 of the 17). So the gates catch more

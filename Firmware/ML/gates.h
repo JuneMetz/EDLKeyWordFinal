@@ -7,10 +7,9 @@
 
 typedef struct
 {
-    uint32_t t0; // second the line started
+    uint32_t t;   // second the gate opened
     uint8_t bird; // 0..6
-    uint16_t n;   // confirmed seconds in this line
-    float best;   // highest probability seen
+    float p;      // its probability that second
 } bird_line;
 
 extern bird_line lines[MAX_LINES]; // log lines kept in RAM until main writes them to SD

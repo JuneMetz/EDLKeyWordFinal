@@ -9,8 +9,7 @@ static const int confirm[7] = {3, 3, 4, 2, 2, 4, 2};
 static const int memory[7] = {10, 20, 10, 20, 5, 10, 20};
 
 #define NO_BIRD 7
-#define HISTORY 20      // longest memory above
-#define LINE_SECONDS 30 // one log line per bird per 30 s
+#define HISTORY 20 // longest memory above
 
 static uint8_t hist_k[HISTORY]; // top class of each recent second (ring buffer)
 static float hist_p[HISTORY];   // its probability
@@ -19,7 +18,6 @@ static int filled = 0;          // how many seconds are stored (max HISTORY)
 
 bird_line lines[MAX_LINES];
 int n_lines = 0;
-static int open_line[7]; // index in lines[] of each bird's newest line, -1 = none
 
 void gates_reset(void)
 {
@@ -32,24 +30,13 @@ void gates_reset(void)
 void gates_clear_lines(void)
 {
     n_lines = 0;
-    for (int b = 0; b < 7; b++)
-        open_line[b] = -1;
 }
 
 static void log_bird(int b, float p, uint32_t t)
 {
-    int i = open_line[b];
-    if (i >= 0 && t - lines[i].t0 < LINE_SECONDS) // same 30 s: update the line
-    {
-        lines[i].n++;
-        lines[i].best = (p > lines[i].best) ? p : lines[i].best;
-        return;
-    }
     if (n_lines == MAX_LINES) // full: main must write lines to SD, then call gates_clear_lines()
         return;
-
-    lines[n_lines] = (bird_line){t, (uint8_t)b, 1, p};
-    open_line[b] = n_lines++;
+    lines[n_lines++] = (bird_line){t, (uint8_t)b, p};
 }
 
 // p: the 8 probabilities of one second (softmax of the model scores), t: seconds since start.

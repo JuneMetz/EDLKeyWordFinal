@@ -36,12 +36,12 @@ void gates_test(void)
     int a = gates_second(phoebe, 0); // 1 of 2: not yet
     int b = gates_second(quiet, 1);
     int c = gates_second(phoebe, 2); // 2 of 2 within 5 s: log Phoebe (4)
-    int d = gates_second(phoebe, 3); // same 30 s: same line, n = 2
+    int d = gates_second(phoebe, 3); // still open: another line
     for (uint32_t s = 4; s < 40; s++) // the device feeds every second
         gates_second(quiet, s);
     int e = gates_second(phoebe, 40); // only 1 in the last 5 s
-    int f = gates_second(phoebe, 41); // 2 again, 30 s later: new line
-    printf("gates: %d %d %d %d %d %d  lines=%d  first: t0=%u n=%d\n", a, b, c, d, e, f, n_lines, lines[0].t0, lines[0].n);
+    int f = gates_second(phoebe, 41); // 2 again: another line
+    printf("gates: %d %d %d %d %d %d  lines=%d  first: t=%u\n", a, b, c, d, e, f, n_lines, lines[0].t);
 }
 
 // Real robin clip through the whole C model, compared with the Python export
@@ -147,6 +147,6 @@ int main()
     printf("fc: s[0]=%.1f  s[7]=%.1f\n", s[0], s[7]);
 
     golden_test();
-    gates_test(); // expect -1 -1 4 4 -1 4  lines=2  first: t0=2 n=2
+    gates_test(); // expect -1 -1 4 4 -1 4  lines=3  first: t=2
     return 0;
 }
