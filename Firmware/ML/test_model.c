@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <math.h>
+#include <stdlib.h>
 
 int32_t dot_int8(const int8_t *a, const int8_t *b, int n);
 
@@ -22,6 +23,7 @@ void softmax(float *v, int n);
 void attn_pool(const int8_t x[64][49], float sx, const float w[64], float b, float v[64]);
 void fc(const float v[64], const float w[8][64], const float b[8], float s[8]);
 void bird_model_run(const int8_t x[13][106], float scores[8]);
+void input_stage(const int16_t mfcc[98][13], int8_t x[13][106]);
 
 #include "golden.h"
 #include "gates.h"
@@ -66,6 +68,37 @@ void golden_test(void)
     }
     printf("golden: largest score difference %.6f, C picks class %d, label %d -> %s\n",
            worst, best, golden_label, (worst < 1e-3f && best == golden_label) ? "PASS" : "FAIL");
+}
+
+// Real robin MFCC through the input stage, compared with Python's int8 input, then the whole model
+void input_test(void)
+{
+    static int8_t x[13][106];
+    input_stage(golden_mfcc, x);
+
+    int off = 0, worst = 0, pad = 0;
+    for (int c = 0; c < 13; c++)
+    {
+        for (int f = 0; f < 98; f++)
+        {
+            int d = abs(x[c][f + 4] - golden_x[c][f]);
+            off += (d != 0);
+            worst = (d > worst) ? d : worst;
+        }
+        for (int p = 0; p < 4; p++)
+            pad += (x[c][p] != 0) + (x[c][102 + p] != 0);
+    }
+
+    float s[8];
+    bird_model_run(x, s);
+    float sd = 0;
+    for (int k = 0; k < 8; k++)
+    {
+        float d = fabsf(s[k] - golden_scores[k]);
+        sd = (d > sd) ? d : sd;
+    }
+    printf("input: %d of 1274 values differ (largest %d), padding nonzero %d, score difference %.6f -> %s\n",
+           off, worst, pad, sd, (worst <= 1 && off <= 13 && pad == 0 && sd < 0.05f) ? "PASS" : "FAIL");
 }
 
 int main()
@@ -147,6 +180,7 @@ int main()
     printf("fc: s[0]=%.1f  s[7]=%.1f\n", s[0], s[7]);
 
     golden_test();
+    input_test();
     gates_test(); // expect -1 -1 4 4 -1 4  lines=3  first: t=2
     return 0;
 }

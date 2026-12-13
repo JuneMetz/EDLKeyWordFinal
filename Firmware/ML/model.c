@@ -138,6 +138,32 @@ void fc(const float v[64], const float w[8][64], const float b[8], float s[8])
     }
 }
 
+// MFCC of 1 s (98 frames x 13, Q10 from mfcc_stream_frame_raw) -> padded int8 input for conv1
+void input_stage(const int16_t mfcc[98][13], int8_t x[13][106])
+{
+    for (int c = 0; c < 13; c++) // each coefficient
+    {
+        int32_t sum = 0;
+        for (int t = 0; t < 98; t++)
+            sum += mfcc[t][c];
+        float mean = sum / 98.0f / 1024.0f; // this clip's own mean
+
+        for (int t = 0; t < 98; t++)
+        {
+            float v = (mfcc[t][c] / 1024.0f - mean) / feat_std[c];
+            long q = lrintf(v / in_scale);
+            q = (q < -127) ? -127 : q;
+            q = (q > 127) ? 127 : q;
+            x[c][t + 4] = q; // real frames are columns 4..101
+        }
+        for (int p = 0; p < 4; p++) // zero padding on both sides
+        {
+            x[c][p] = 0;
+            x[c][102 + p] = 0;
+        }
+    }
+}
+
 // Whole model for 1 s of audio: padded input -> 8 class scores
 void bird_model_run(const int8_t x[13][106], float scores[8])
 {

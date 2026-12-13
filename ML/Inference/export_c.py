@@ -163,10 +163,12 @@ def write_weights(ex, std, names, path):
     path.write_text("".join(out), encoding="utf-8")
 
 
-def write_golden(xq, maps, scores, label, path):
+def write_golden(mfcc, xq, maps, scores, label, path):
     out = ["/* golden.h: one real val clip and what model.c must produce for it (from export_c.py). */\n"
            "#ifndef GOLDEN_H\n#define GOLDEN_H\n\n#include <stdint.h>\n\n",
            f"static const int golden_label = {label};\n\n",
+           "/* MFCC from the C MFCC (Q10, as mfcc_stream_frame_raw gives it), [frame][coefficient] */\n",
+           c_array("golden_mfcc", "int16_t", mfcc, i),
            c_array("golden_x", "int8_t", xq, i),
            c_array("golden_conv1", "int8_t", maps[0], i),
            c_array("golden_last", "int8_t", maps[-1], i),
@@ -210,7 +212,10 @@ def main():
     with torch.no_grad():
         s, maps = ex.run(xq, keep=True)
     write_weights(ex, std, names, OUT / "bird_weights.h")
-    write_golden(xq[0].cpu().numpy(), [mp[0].cpu().numpy() for mp in maps], s[0].cpu().numpy(), 0, OUT / "golden.h")
+    d = np.load(args.features, allow_pickle=False)
+    raw = d["mfcc"][np.nonzero(d["split"] == "val")[0][int(c["idx"][k])]] * 1024.0    # same clip, before normalizing
+    assert np.all(raw == np.round(raw)), "features are not Q10"
+    write_golden(raw.astype(np.int16), xq[0].cpu().numpy(), [mp[0].cpu().numpy() for mp in maps], s[0].cpu().numpy(), 0, OUT / "golden.h")
     print(f"wrote {OUT / 'bird_weights.h'} and golden.h; golden clip scores:", " ".join(f"{v:.3f}" for v in s[0]))
 
 
