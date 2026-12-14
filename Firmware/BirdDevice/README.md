@@ -19,22 +19,39 @@ make gdbserver  # then "make gdb" in a second terminal; "print dropped" should s
 The Makefile is Aarushi's SD_test Makefile with our sources added. It uses the MDK, CMSIS and FatFs in
 `../SPI/SD_test` and the tested ADC driver in `../ADC/ADC_test`.
 
+On Windows with the nRF52-DK's J-Link (no nrfutil), `flash.bat` programs one of the three builds:
+
+```
+flash normal   # build\app.hex       the real device: board mic, ADC, SD
+flash test     # build_test\app.hex  stored phoebe clip
+flash live     # build_live\app.hex  laptop audio (live_mic.py)
+```
+
+## Watching the chip
+
+Every build keeps the last second's probabilities in `test_p`, `test_t` and `test_logged` (44 bytes of RAM), so the
+laptop can read them over J-Link while the chip runs. Reading RAM does not stop the chip.
+
+```
+python live_view.py             # normal build: what the real device hears, one row per second
+python live_view.py build_test  # test build
+```
+
+Each row: second, top bird, score, and `LOGGED` when a log line was made, plus a warning if audio was dropped or ADC
+blocks were lost. Wiring: board pin 1 to DK VTG, pin 4 to SWDCLK, pin 5 to SWDIO, both boards on the same laptop USB.
+With the SD card working, the same lines are also in `BIRDS.CSV`.
+
 ## Test build with stored audio
 
 ```
-make TEST=1         # build_test/app.hex
-python live_view.py # shows the chip's scores every second over J-Link
+make TEST=1                     # build_test/app.hex
+python live_view.py build_test  # shows the chip's scores every second over J-Link
 ```
 
 `make TEST=1` builds the same firmware with `TEST_AUDIO` defined. The ADC timer still sets the pace of every 20 ms
 block, but `main.c` fills each block from `test_clip.h`: 4 s of an Eastern Phoebe (`../Features/XC820405.wav`) as
-12-bit ADC counts, played in a loop. Everything after that (MFCC, model, gates, log lines) is the normal code. The
-test build also keeps the last second's probabilities in `test_p`, `test_t` and `test_logged` so J-Link can read them
-while the chip runs. Flash use is 185.0 of 192 KB because of the clip.
-
-`live_view.py` reads those variables with the SEGGER J-Link DLL (addresses from `build_test/app.map`) and prints one
-row per second: second, top bird, score and `LOGGED` when a line was made. Wiring: board pin 1 to DK VTG, pin 4 to
-SWDCLK, pin 5 to SWDIO, both boards on the same laptop USB.
+12-bit ADC counts, played in a loop. Everything after that (MFCC, model, gates, log lines) is the normal code.
+Flash use is 185.0 of 192 KB because of the clip.
 
 Result on the board (2026-12-14): over 34 seconds the chip's probabilities matched the PC run of the same `main.c`
 within 5.3e-7, the top class matched in 34 of 34 seconds, the phoebe was logged every 4 s at 93 %, and `dropped`

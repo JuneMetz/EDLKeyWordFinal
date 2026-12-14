@@ -37,13 +37,11 @@ static int blocks = 0, run = 0;
 static int32_t dc = 0; // ADC offset x 256
 static int sd_ok = 0;
 
-#if defined(TEST_AUDIO) || defined(LIVE_AUDIO)
-#define SCORE_VIEW
 // The scores of each second are kept here so J-Link can read them while the chip runs (live_view.py, live_mic.py).
+// In every build, so the real device can be watched too. 44 bytes of RAM.
 float test_p[8];                   // probabilities of the last scored second
 volatile uint32_t test_t = 0;      // that second's number (0 = nothing scored yet)
 volatile uint32_t test_logged = 0; // log lines made so far
-#endif
 
 #ifdef TEST_AUDIO
 // Test build: the ADC timer still paces every 20 ms block, but the samples come from a phoebe clip in flash, looped.
@@ -255,11 +253,9 @@ int main(void)
                 gates_second(quiet, t);
             if (n_lines > before)
                 led_left = LED_SECONDS + 1; // a bird was logged this second
-#ifdef SCORE_VIEW
-            memcpy(test_p, ready ? p : quiet, sizeof test_p);
+            memcpy(test_p, ready ? p : quiet, sizeof test_p); // for J-Link (live_view.py)
             test_logged += n_lines - before;
             test_t = t;
-#endif
         }
         if (led_left > 0 && --led_left == 0)
             NRF_P0->OUTCLR = 1UL << LED_PIN;
