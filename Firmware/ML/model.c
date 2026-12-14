@@ -123,6 +123,8 @@ void attn_pool(const int8_t x[64][49], // block 4 output
     float a[49];
     for (int t = 0; t < 49; t++) // score each frame
     {
+        if (model_poll)
+            model_poll();
         a[t] = b;
         for (int c = 0; c < 64; c++)
             a[t] += w[c] * x[c][t] * sx;
@@ -131,6 +133,8 @@ void attn_pool(const int8_t x[64][49], // block 4 output
 
     for (int c = 0; c < 64; c++) // weighted average over time
     {
+        if (model_poll)
+            model_poll();
         v[c] = 0;
         for (int t = 0; t < 49; t++)
             v[c] += a[t] * x[c][t] * sx;
@@ -152,6 +156,8 @@ void input_stage(const int16_t mfcc[98][13], int8_t x[13][106])
 {
     for (int c = 0; c < 13; c++) // each coefficient
     {
+        if (model_poll)
+            model_poll(); // soft float: the whole stage takes longer than one 20 ms ADC block
         int32_t sum = 0;
         for (int t = 0; t < 98; t++)
             sum += mfcc[t][c];

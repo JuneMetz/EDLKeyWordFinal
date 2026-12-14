@@ -1,1 +1,4 @@
 build/
+build_test/
+build_live/
+__pycache__/

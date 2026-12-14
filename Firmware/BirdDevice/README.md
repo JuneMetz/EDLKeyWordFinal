@@ -19,6 +19,53 @@ make gdbserver  # then "make gdb" in a second terminal; "print dropped" should s
 The Makefile is Aarushi's SD_test Makefile with our sources added. It uses the MDK, CMSIS and FatFs in
 `../SPI/SD_test` and the tested ADC driver in `../ADC/ADC_test`.
 
+## Test build with stored audio
+
+```
+make TEST=1         # build_test/app.hex
+python live_view.py # shows the chip's scores every second over J-Link
+```
+
+`make TEST=1` builds the same firmware with `TEST_AUDIO` defined. The ADC timer still sets the pace of every 20 ms
+block, but `main.c` fills each block from `test_clip.h`: 4 s of an Eastern Phoebe (`../Features/XC820405.wav`) as
+12-bit ADC counts, played in a loop. Everything after that (MFCC, model, gates, log lines) is the normal code. The
+test build also keeps the last second's probabilities in `test_p`, `test_t` and `test_logged` so J-Link can read them
+while the chip runs. Flash use is 185.0 of 192 KB because of the clip.
+
+`live_view.py` reads those variables with the SEGGER J-Link DLL (addresses from `build_test/app.map`) and prints one
+row per second: second, top bird, score and `LOGGED` when a line was made. Wiring: board pin 1 to DK VTG, pin 4 to
+SWDCLK, pin 5 to SWDIO, both boards on the same laptop USB.
+
+Result on the board (2026-12-14): over 34 seconds the chip's probabilities matched the PC run of the same `main.c`
+within 5.3e-7, the top class matched in 34 of 34 seconds, the phoebe was logged every 4 s at 93 %, and `dropped`
+stayed 0.
+
+## Live build: laptop audio into the chip
+
+```
+make LIVE=1                 # build_live/app.hex, then flash it
+python live_mic.py          # laptop microphone
+python live_mic.py loopback # whatever the laptop plays (a bird video)
+python live_mic.py file.wav # a recording, for testing
+```
+
+The chip has a mailbox of 4 blocks of 20 ms (`live_box` in `main.c`). The laptop records at 48 kHz, filters, keeps
+every 3rd sample (16 kHz), turns it into 12-bit counts like the ADC, and writes each block into the mailbox over
+J-Link (SWD at 2 MHz moves about 129 KB/s; audio needs 31 KB/s). The ADC timer still sets the pace: every 20 ms the
+chip takes the next block. Everything after that is the normal code. The laptop prints the chip's answer every second,
+plus underruns (mailbox empty), and lost ADC blocks if any. The project `.venv` has the Python packages it needs.
+
+Result on the board (2026-12-14): the 43 s phoebe recording through the mailbox gave the same top class as the PC in
+41 of 41 seconds; the same recording played on the laptop speakers and taken by loopback was recognized live.
+
+## Lost ADC blocks (fixed 2026-12-14)
+
+The ADC driver keeps one finished 20 ms buffer; if `main.c` does not take it before the next one is full, a block of
+audio is lost (`overrun_count` in `adc.c`). Two soft float stages ran over 20 ms without taking audio: `input_stage`
+(about 1,300 float divides) and `attn_pool` (about 6,000 float multiply adds). The chip lost about 1 block per second.
+Both now call `model_poll` in their loops (during `input_stage` it only collects audio, since the MFCC grid is still being
+read), and `poll_during_model` handles one block per call. Measured with the live build: 0 blocks lost in 43 s.
+
 ## Measured from the ARM build (2026-12-13)
 
 arm-none-eabi-gcc 14.2.1, `-Os`, Cortex-M4, soft float, 4 KB stack, no heap.
@@ -57,6 +104,6 @@ a 530 s bird playlist gave exactly the same probabilities every second as a plai
 
 ## Not measured yet (needs the board)
 
-- Time per second for MFCC and the model (cycle counter)
-- Real stack use and `dropped` / ADC overruns on the chip
+- Exact time per second for MFCC and the model (cycle counter)
+- Real stack use on the chip
 - Power

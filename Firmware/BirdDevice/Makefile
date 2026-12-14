@@ -12,6 +12,17 @@ TARGET   := app
 BUILD    := build
 SD       := ../SPI/SD_test
 
+# make TEST=1 -> test build in build_test/: audio from a looped clip (test_clip.h), not the mic
+ifeq ($(TEST),1)
+BUILD    := build_test
+TESTDEF  := -DTEST_AUDIO
+endif
+# make LIVE=1 -> live build in build_live/: audio from the laptop over J-Link (live_mic.py), not the mic
+ifeq ($(LIVE),1)
+BUILD    := build_live
+TESTDEF  := -DLIVE_AUDIO
+endif
+
 CC       := arm-none-eabi-gcc
 OBJCOPY  := arm-none-eabi-objcopy
 SIZE     := arm-none-eabi-size
@@ -31,7 +42,7 @@ CPU      := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft
 
 CFLAGS   := $(CPU) -std=c99 -Os -g3 -Wall \
             -ffunction-sections -fdata-sections -fno-strict-aliasing \
-            -DNRF52805_XXAA $(INC)
+            -DNRF52805_XXAA $(TESTDEF) $(INC)
 
 # No heap: the nRF52805 only has 24 KB of RAM.
 ASFLAGS  := $(CPU) -g3 -D__STACK_SIZE=4096 -D__HEAP_SIZE=0 -DNRF52805_XXAA $(INC)
