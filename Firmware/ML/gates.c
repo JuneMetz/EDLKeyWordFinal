@@ -36,7 +36,7 @@ static void log_bird(int b, float p, uint32_t t)
 {
     if (n_lines == MAX_LINES) // full: main must write lines to SD, then call gates_clear_lines()
         return;
-    lines[n_lines++] = (bird_line){t, (uint8_t)b, p};
+    lines[n_lines++] = (bird_line){t, (uint8_t)b, (uint8_t)(p * 100 + 0.5f)};
 }
 
 // p: the 8 probabilities of one second (softmax of the model scores), t: seconds since start.

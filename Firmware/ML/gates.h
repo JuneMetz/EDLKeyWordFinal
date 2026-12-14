@@ -9,8 +9,8 @@ typedef struct
 {
     uint32_t t;   // second the gate opened
     uint8_t bird; // 0..6
-    float p;      // its probability that second
-} bird_line;
+    uint8_t pct;  // its probability that second, in percent
+} bird_line;      // 8 bytes
 
 extern bird_line lines[MAX_LINES]; // log lines kept in RAM until main writes them to SD
 extern int n_lines;

@@ -26,6 +26,8 @@
 #include <math.h>
 #if defined(__ARM_FEATURE_DSP)
 #include <arm_acle.h>
+#define __smulbb(a, b) __smlabb((a), (b), 0)   /* GCC's arm_acle.h has only the accumulate forms */
+#define __smultt(a, b) __smlatt((a), (b), 0)
 #else
 #include "arm_emul.h"
 #endif

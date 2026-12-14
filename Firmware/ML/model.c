@@ -2,6 +2,9 @@
 #include <math.h>
 #include "bird_weights.h"
 
+// Called once per output channel while the model runs, so main can keep taking audio (0 = off)
+void (*model_poll)(void) = 0;
+
 // Dot product function with 32 bits output
 int32_t dot_int8(const int8_t *a, const int8_t *b, int n)
 {
@@ -33,6 +36,8 @@ void conv1(const int8_t x[13][106],   // padded input
 {
     for (int o = 0; o < 64; o++) // each filter
     {
+        if (model_poll)
+            model_poll();
         for (int t = 0; t < 49; t++) // each output frame
         {
             int32_t acc = bias[o];
@@ -54,6 +59,8 @@ void depthwise(const int8_t x[64][49], // input
 {
     for (int c = 0; c < 64; c++) // each channel, no mixing
     {
+        if (model_poll)
+            model_poll();
         for (int t = 0; t < 49; t++)
         {
             int32_t acc = bias[c];
@@ -77,6 +84,8 @@ void pointwise(const int8_t x[64][49], // input
 {
     for (int o = 0; o < 64; o++) // each output channel
     {
+        if (model_poll)
+            model_poll();
         for (int t = 0; t < 49; t++) // one frame at a time, no looking across time
         {
             int32_t acc = bias[o];
@@ -164,11 +173,16 @@ void input_stage(const int16_t mfcc[98][13], int8_t x[13][106])
     }
 }
 
-// Whole model for 1 s of audio: padded input -> 8 class scores
+// Two buffers: each layer reads one, writes the other.
+// Free between model runs, so main keeps the MFCC grid in a and the input x in b.
+int8_t model_a[64][49] __attribute__((aligned(4)));
+int8_t model_b[64][49] __attribute__((aligned(4)));
+
+// Whole model for 1 s of audio: padded input -> 8 class scores (x may be model_b)
 void bird_model_run(const int8_t x[13][106], float scores[8])
 {
-    static int8_t a[64][49]; // two buffers: each layer reads one, writes the other
-    static int8_t b[64][49];
+    int8_t (*a)[49] = model_a;
+    int8_t (*b)[49] = model_b;
     float v[64];
 
     conv1(x, conv1_w, conv1_b, conv1_m, conv1_shift, a);
