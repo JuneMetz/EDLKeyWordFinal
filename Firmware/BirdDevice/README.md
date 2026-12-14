@@ -83,9 +83,38 @@ audio is lost (`overrun_count` in `adc.c`). Two soft float stages ran over 20 ms
 Both now call `model_poll` in their loops (during `input_stage` it only collects audio, since the MFCC grid is still being
 read), and `poll_during_model` handles one block per call. Measured with the live build: 0 blocks lost in 43 s.
 
+## Time per second on the chip (2026-12-14)
+
+Measured with TIMER1 (1 us) over 39 s of audio, median per 1 s, 64 MHz, live build:
+
+```
+Clean: 7.8 ms
+Loudness: 7.8 ms
+MFCC (98 frames): 289.3 ms (was 426.0 ms before the new isqrt64)
+Next gain: 0.35 ms
+Input stage: 22.4 ms
+Model: 212.6 ms (was 437.6 ms before SMLAD and the loop changes)
+Softmax: 0.38 ms
+Gates: 0.02 ms
+Total: 540 ms
+Idle: 456.7 ms (was 96.7 ms)
+```
+
+The model's multiply adds use the Cortex-M4 `SXTB16` and `SMLAD` instructions (4 per step). `conv1` does its 9 taps
+per row inline (4 + 4 + 1) with no function call, `pointwise` copies one time column into a small buffer and computes
+4 output channels per pass so each column word is unpacked once for all 4, and `depthwise` works out which taps are
+inside the frame once per output instead of checking every tap.
+The integer sums are the same, so the scores are bit-identical (43 of 43 seconds identical on the chip, 8
+probabilities to 6 decimals). `isqrt64` in PCEN (4 per band per frame, about 15,700 a second) now uses 32-bit math: the root of the top 32
+bits, one 32-bit divide for the low 16 bits, and at most one correction. It gives the same floor(sqrt(x)) as the old
+bit by bit 64-bit loop (53.8 M test values, 0 differ), so the features and scores are unchanged (43 of 43 seconds
+identical on the chip).
+`main()` also turns on the DC/DC regulator (`NRF_POWER->DCDCEN`); the board has its inductors (L2, L3). Current draw
+has not been measured.
+
 ## Measured from the ARM build (2026-12-13)
 
-arm-none-eabi-gcc 14.2.1, `-Os`, Cortex-M4, soft float, 4 KB stack, no heap.
+arm-none-eabi-gcc 14.2.1, `-Os`, Cortex-M4, soft float, 4 KB stack (4.5 KB since 2026-12-14, see Stack below), no heap.
 
 | | Used | Of | Free |
 |---|---|---|---|
@@ -110,8 +139,13 @@ Largest RAM users:
 
 Largest flash users: model weights `pw_w` 16,384 B, `conv1_w` 7,488 B, `dw_w` 2,304 B, `fc_w` 2,048 B.
 
-Stack: the deepest function is `mfcc_stream_frame_raw` at 3,360 B (gcc `-fstack-usage`), so the peak is about
-3.5 KB of the 4 KB stack. If the board behaves strangely, raise `__STACK_SIZE` to 5120 first: it fits.
+Stack: the deepest function is `mfcc_stream_frame_raw` at 3,360 B (gcc `-fstack-usage`). Measured on the chip
+(2026-12-14, live build, 43 s of audio): the RAM below the top was filled with a known pattern before the run, and
+the stack wrote 4,112 B deep, 16 B past the old 4 KB. The reason is that MFCC now runs inside the model's poll call
+(the lost block fix), so both stacks add up. Nothing was overwritten (the RAM below was free), but `__STACK_SIZE` is
+now 4608 (stack from 0x20004E00), which leaves about 500 B spare. In the live build the variables end at 0x20004B44,
+in the normal build at 0x20004134, so both fit. After changing `__STACK_SIZE`, delete `build*/gcc_startup_nrf52805.o`
+(make does not see the flag change).
 
 ## Tested on the PC (fake ADC and SD)
 
@@ -121,6 +155,4 @@ a 530 s bird playlist gave exactly the same probabilities every second as a plai
 
 ## Not measured yet (needs the board)
 
-- Exact time per second for MFCC and the model (cycle counter)
-- Real stack use on the chip
-- Power
+- Power (current from the battery)

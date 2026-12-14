@@ -203,6 +203,7 @@ int main(void)
     int led_left = LED_SECONDS; // on for the first seconds after power-on: shows the board started
     float p[8];
 
+    NRF_POWER->DCDCEN = 1; // DC/DC regulator instead of the LDO: less current; the board has its inductors (L2, L3)
 #ifdef LIVE_AUDIO
     live_box.magic = LIVE_MAGIC;
 #endif

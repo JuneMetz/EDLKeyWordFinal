@@ -45,7 +45,7 @@ CFLAGS   := $(CPU) -std=c99 -Os -g3 -Wall \
             -DNRF52805_XXAA $(TESTDEF) $(INC)
 
 # No heap: the nRF52805 only has 24 KB of RAM.
-ASFLAGS  := $(CPU) -g3 -D__STACK_SIZE=4096 -D__HEAP_SIZE=0 -DNRF52805_XXAA $(INC)
+ASFLAGS  := $(CPU) -g3 -D__STACK_SIZE=4608 -D__HEAP_SIZE=0 -DNRF52805_XXAA $(INC)
 
 LDFLAGS  := $(CPU) -L$(SD)/mdk -Tnrf52805_xxaa.ld \
             -Wl,--gc-sections -Wl,-Map=$(BUILD)/$(TARGET).map \

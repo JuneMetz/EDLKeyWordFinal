@@ -1,18 +1,55 @@
 #include <stdint.h>
+#include <string.h>
 #include <math.h>
 #include "bird_weights.h"
 
 // Called once per output channel while the model runs, so main can keep taking audio (0 = off)
 void (*model_poll)(void) = 0;
 
-// Dot product function with 32 bits output
+// SIMD on the Cortex-M4: SXTB16 turns bytes 0 and 2 of a word into two 16-bit numbers, SMLAD multiplies two
+// pairs of 16-bit numbers and adds both products in one instruction. On the PC the same math in plain C.
+#if defined(__ARM_FEATURE_DSP)
+#include <arm_acle.h>
+#define DSP_SXTB16(x) __sxtb16(x)
+#define DSP_SMLAD(a, b, c) __smlad(a, b, c)
+#define DSP_ROR8(x) __ror(x, 8)
+#else
+static inline uint32_t DSP_SXTB16(uint32_t x)
+{
+    return (uint16_t)(int16_t)(int8_t)x | ((uint32_t)(uint16_t)(int16_t)(int8_t)(x >> 16) << 16);
+}
+static inline int32_t DSP_SMLAD(uint32_t a, uint32_t b, int32_t c)
+{
+    return c + (int16_t)a * (int16_t)b + (int16_t)(a >> 16) * (int16_t)(b >> 16);
+}
+static inline uint32_t DSP_ROR8(uint32_t x) { return (x >> 8) | (x << 24); }
+#endif
+
+#define INLINE static inline __attribute__((always_inline))
+
+INLINE uint32_t load4(const int8_t *p) // 4 bytes as one word (any alignment)
+{
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+
+// a[0..3] * b[0..3] added to acc: bytes 0 and 2 in one SMLAD, bytes 1 and 3 in another
+INLINE int32_t mac4(uint32_t a, uint32_t b, int32_t acc)
+{
+    acc = DSP_SMLAD(DSP_SXTB16(a), DSP_SXTB16(b), acc);
+    return DSP_SMLAD(DSP_SXTB16(DSP_ROR8(a)), DSP_SXTB16(DSP_ROR8(b)), acc);
+}
+
+// Dot product function with 32 bits output (4 bytes per step, then the rest one by one)
 int32_t dot_int8(const int8_t *a, const int8_t *b, int n)
 {
     int32_t x = 0;
-    for (int i = 0; i < n; i++)
-    {
+    int i = 0;
+    for (; i + 4 <= n; i += 4)
+        x = mac4(load4(a + i), load4(b + i), x);
+    for (; i < n; i++)
         x += a[i] * b[i];
-    }
     return x;
 }
 
@@ -41,9 +78,13 @@ void conv1(const int8_t x[13][106],   // padded input
         for (int t = 0; t < 49; t++) // each output frame
         {
             int32_t acc = bias[o];
-            for (int c = 0; c < 13; c++) // each input row
-                acc += dot_int8(&x[c][2 * t], w[o][c], 9);
-
+            for (int c = 0; c < 13; c++) // each input row: 9 taps = 4 + 4 + 1, no function call
+            {
+                const int8_t *a = &x[c][2 * t], *b = w[o][c];
+                acc = mac4(load4(a), load4(b), acc);
+                acc = mac4(load4(a + 4), load4(b + 4), acc);
+                acc += a[8] * b[8];
+            }
             y[o][t] = requantize(acc, m[o], shift[o]);
         }
     }
@@ -63,13 +104,15 @@ void depthwise(const int8_t x[64][49], // input
             model_poll();
         for (int t = 0; t < 49; t++)
         {
+            // taps k with 0 <= t + (k - 4) d <= 48; the others fall on the zero padding
+            int k0 = (t < 4 * d) ? 4 - t / d : 0;
+            int k1 = 4 + (48 - t) / d + 1;
+            if (k1 > 9)
+                k1 = 9;
             int32_t acc = bias[c];
-            for (int k = 0; k < 9; k++)
-            {
-                int f = t + (k - 4) * d;
-                if (f >= 0 && f < 49) // outside = zero padding
-                    acc += x[c][f] * w[c][k];
-            }
+            const int8_t *xf = &x[c][t + (k0 - 4) * d];
+            for (int k = k0; k < k1; k++, xf += d)
+                acc += *xf * w[c][k];
             y[c][t] = requantize(acc, m[c], shift[c]);
         }
     }
@@ -82,17 +125,34 @@ void pointwise(const int8_t x[64][49], // input
                const int8_t shift[64],
                int8_t y[64][49]) // output
 {
-    for (int o = 0; o < 64; o++) // each output channel
+    int8_t col[64] __attribute__((aligned(4))); // frame t of all 64 input channels, side by side
+    for (int t = 0; t < 49; t++) // one frame at a time, no looking across time
     {
         if (model_poll)
             model_poll();
-        for (int t = 0; t < 49; t++) // one frame at a time, no looking across time
+        for (int i = 0; i < 64; i++)
+            col[i] = x[i][t];
+        for (int o = 0; o < 64; o += 4) // 4 output channels at once: each column word is unpacked once for all 4
         {
-            int32_t acc = bias[o];
-            for (int i = 0; i < 64; i++) // mix all 64 input channels
-                acc += x[i][t] * w[o][i];
-
-            y[o][t] = requantize(acc, m[o], shift[o]);
+            int32_t a0 = bias[o], a1 = bias[o + 1], a2 = bias[o + 2], a3 = bias[o + 3];
+            const int8_t *w0 = w[o], *w1 = w[o + 1], *w2 = w[o + 2], *w3 = w[o + 3];
+            for (int i = 0; i < 64; i += 4)
+            {
+                uint32_t v = load4(col + i);
+                uint32_t xe = DSP_SXTB16(v), xo = DSP_SXTB16(DSP_ROR8(v)); // bytes 0, 2 and bytes 1, 3
+                v = load4(w0 + i);
+                a0 = DSP_SMLAD(xo, DSP_SXTB16(DSP_ROR8(v)), DSP_SMLAD(xe, DSP_SXTB16(v), a0));
+                v = load4(w1 + i);
+                a1 = DSP_SMLAD(xo, DSP_SXTB16(DSP_ROR8(v)), DSP_SMLAD(xe, DSP_SXTB16(v), a1));
+                v = load4(w2 + i);
+                a2 = DSP_SMLAD(xo, DSP_SXTB16(DSP_ROR8(v)), DSP_SMLAD(xe, DSP_SXTB16(v), a2));
+                v = load4(w3 + i);
+                a3 = DSP_SMLAD(xo, DSP_SXTB16(DSP_ROR8(v)), DSP_SMLAD(xe, DSP_SXTB16(v), a3));
+            }
+            y[o][t] = requantize(a0, m[o], shift[o]);
+            y[o + 1][t] = requantize(a1, m[o + 1], shift[o + 1]);
+            y[o + 2][t] = requantize(a2, m[o + 2], shift[o + 2]);
+            y[o + 3][t] = requantize(a3, m[o + 3], shift[o + 3]);
         }
     }
 }
