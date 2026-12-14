@@ -5,8 +5,8 @@ mic audio (ADC) -> 98 MFCC frames (`../Features/mfcc_june.c`) -> model (`../ML/m
 -> confirmed birds written to `BIRDS.CSV` on the SD card.
 
 SD line format: `second,bird,percent`, for example `12,wren,91`. Lines are kept in RAM and written
-when 48 are waiting or every 2 minutes (`WRITE_AT`, `WRITE_EVERY` in `main.c`), so a test shorter than 2 minutes can
-show an empty file, and a power loss can lose up to the last 2 minutes of lines.
+when 48 are waiting or every 30 seconds (`WRITE_AT`, `WRITE_EVERY` in `main.c`), so a test shorter than 30 seconds can
+show an empty file, and a power loss can lose up to the last 30 seconds of lines.
 
 ## Build and flash
 
