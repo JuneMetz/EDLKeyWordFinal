@@ -14,8 +14,8 @@ extern int8_t model_a[64][49], model_b[64][49];
 
 #define BLOCKS_PER_SEC (ADC_SAMPLE_RATE_HZ / ADC_BUF_LEN) // 50 blocks of 20 ms
 #define RING 5                                          // holds 4 blocks (80 ms) while the model runs
-#define WRITE_AT 48                                     // write to SD when this many lines wait
-#define WRITE_EVERY 600                                 // or every 10 minutes
+#define WRITE_AT 48                                     // write when 48 lines wait (RAM holds 64)
+#define WRITE_EVERY 120                                 // or every 2 minutes
 
 static const char *bird_name[7] = {"robin", "oriole", "bluejay", "wren", "phoebe", "catbird", "hawk"};
 
